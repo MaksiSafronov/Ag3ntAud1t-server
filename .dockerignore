@@ -1,0 +1,7 @@
+**
+!deploy/
+!deploy/Dockerfile
+!server/
+!server/*.mjs
+!shared/
+!shared/scenarios.mts
