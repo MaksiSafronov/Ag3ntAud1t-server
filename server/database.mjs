@@ -1,3 +1,4 @@
+import { HttpError } from './http.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -8,6 +9,12 @@ export function openHistory(path) {
   db.exec(`
     PRAGMA busy_timeout = 5000;
     PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, salt BLOB NOT NULL, hash BLOB NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS audits (
       owner TEXT NOT NULL,
       id TEXT NOT NULL,
@@ -27,6 +34,29 @@ export function openHistory(path) {
     return row && { ...JSON.parse(row.payload), note: row.note }
   }
   return {
+    user: email => db.prepare('SELECT * FROM users WHERE email=?').get(email),
+    session: (token, now) => db.prepare(`
+      SELECT users.id, email, expires AS expiresAt FROM sessions JOIN users ON user_id=users.id
+      WHERE token_hash=? AND expires>?
+    `).get(token, now),
+    revoke: token => db.prepare('DELETE FROM sessions WHERE token_hash=?').run(token),
+    signIn({ id, email, salt, hash, register, previous, tokenHash, expiresAt }) {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        if (register) {
+          const result = db.prepare('INSERT INTO users VALUES(?,?,?,?) ON CONFLICT(email) DO NOTHING')
+            .run(id, email, salt, hash)
+          if (!result.changes) throw new HttpError(409, 'Этот email уже зарегистрирован.')
+          if (previous) db.prepare('UPDATE audits SET owner=? WHERE owner=?').run(id, previous)
+        }
+        db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now())
+        db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(tokenHash, id, expiresAt)
+        db.exec('COMMIT')
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
+    },
     list: owner => list.all(owner).map(decode),
     get: (owner, id) => decode(get.get(owner, id)),
     create(owner, run) {

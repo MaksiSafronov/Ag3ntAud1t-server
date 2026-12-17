@@ -1,5 +1,5 @@
 kmoku.fun {
-    @audits path /agent-audit/api/audits /agent-audit/api/audits/*
+    @audits path /agent-audit/api/audits /agent-audit/api/audits/* /agent-audit/api/auth/*
     handle @audits {
         uri strip_prefix /agent-audit
         reverse_proxy 127.0.0.1:18940

@@ -40,12 +40,12 @@ export async function readJson(req) {
   throw new HttpError(400, 'Ожидается JSON-объект.')
 }
 
-export function serve({ port, route }) {
+export function serve({ port, route, health = { ok: true } }) {
   return createServer({ requestTimeout: 15000 }, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     try {
       if (req.method === 'GET' && req.url === '/healthz') {
-        res.writeHead(res.statusCode, { 'Content-Type': 'application/json' }).end('{"ok":true}')
+        res.writeHead(res.statusCode, { 'Content-Type': 'application/json' }).end(JSON.stringify(health))
         return
       }
       const result = await route(req, res)

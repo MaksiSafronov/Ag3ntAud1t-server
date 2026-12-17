@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { auth, session } from './auth.mjs'
 import { HttpError, readJson, serve } from './http.mjs'
 import { execute, validate } from './audit.mjs'
 import { openHistory } from './database.mjs'
@@ -49,6 +49,7 @@ async function create(owner, input) {
 }
 
 export const server = serve({
+  health: { ok: true, auth: true },
   port: Number(process.env.API_PORT || 8000),
   async route(req, res) {
     res.setHeader('Vary', 'Origin')
@@ -56,25 +57,19 @@ export const server = serve({
     if (origin && !origins.has(origin)) throw new HttpError(403, 'Источник запроса не разрешён.')
     if (origin) res.setHeader('Access-Control-Allow-Origin', origin)
     const match = /^\/api\/audits(?:\/([\w-]{1,64}))?$/.exec(req.url)
-    if (!match) throw new HttpError(404, 'Маршрут не найден.')
-    const id = match[1]
-    const methods = id ? ['GET', 'PATCH', 'DELETE'] : ['GET', 'POST']
+    const action = /^\/api\/auth\/(register|login|logout|session)$/.exec(req.url)?.[1]
+    if (!match && !action) throw new HttpError(404, 'Маршрут не найден.')
+    const id = match?.[1]
+    const methods = action ? [action === 'session' ? 'GET' : 'POST']
+      : id ? ['GET', 'PATCH', 'DELETE'] : ['GET', 'POST']
     if (req.method === 'OPTIONS') {
       res.setHeader('Access-Control-Allow-Methods', [...methods, 'OPTIONS'].join(', '))
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Workspace-Key')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
       return
     }
     if (!methods.includes(req.method)) throw new HttpError(405, 'Метод недоступен.')
-    const key = req.headers['x-workspace-key']
-    // Older clients submit a stateless report without an ID or a workspace.
-    if (!key && req.method === 'POST') {
-      const input = await readJson(req)
-      if (input.id !== undefined) throw new HttpError(401, 'Требуется ключ кабинета.')
-      validate(input)
-      return execute(input)
-    }
-    if (!key || !/^[\w-]{32,100}$/.test(key)) throw new HttpError(401, 'Требуется ключ кабинета.')
-    const owner = createHash('sha256').update(key).digest('hex')
+    if (action) return auth(action, req, res, history)
+    const owner = session(req, history).id
     if (req.method === 'GET') return id ? required(history.get(owner, id)) : history.list(owner)
     if (req.method === 'DELETE') {
       required(history.remove(owner, id))
