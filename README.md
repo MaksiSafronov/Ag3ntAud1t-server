@@ -2,7 +2,7 @@
 
 Сервер учебного кабинета AgentAudit. API принимает настройки прогона, отправляет учебный вопрос внешнему агенту, сохраняет результат в SQLite и позволяет редактировать заметки. Учебный агент обращается к DeepSeek Flash через Chat Completions. Текст ответа модели остаётся у агента. Замечания в отчёте моделируют выбранный сценарий.
 
-[Кабинет](https://maksisafronov.github.io/agentaudit-landing/) · [Клиент и его тесты](https://github.com/MaksiSafronov/agentaudit-landing) · [API](API.md) · [Проверка API](https://kmoku.fun/agent-audit/api/healthz) · [Проверка агента](https://kmoku.fun/agent-audit/study-agent/healthz) · [Обновление сервера](DEPLOY.md)
+[Кабинет](https://maksisafronov.github.io/Ag3ntAud1t/) · [Клиент и его тесты](https://github.com/MaksiSafronov/Ag3ntAud1t) · [API](API.md) · [Проверка API](https://kmoku.fun/agent-audit/api/healthz) · [Проверка агента](https://kmoku.fun/agent-audit/study-agent/healthz) · [Обновление сервера](DEPLOY.md)
 
 ## Запуск
 
@@ -27,4 +27,4 @@
 
 ## Тестирование
 
-`npm test` выполняет интеграционные тесты HTTP API, SQLite и учебного агента на временных файлах и локальных портах. Провайдер модели заменён локальным обработчиком. Для проверки полного пути из браузера используйте [инструкцию клиента](https://github.com/MaksiSafronov/agentaudit-landing#readme). Тестовый процесс test/e2e-server.mjs запускается автоматически из Playwright.
+`npm test` выполняет интеграционные тесты HTTP API, SQLite и учебного агента на временных файлах и локальных портах. Провайдер модели заменён локальным обработчиком. Для проверки полного пути из браузера используйте [инструкцию клиента](https://github.com/MaksiSafronov/Ag3ntAud1t#readme). Тестовый процесс test/e2e-server.mjs запускается автоматически из Playwright.
