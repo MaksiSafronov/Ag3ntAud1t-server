@@ -1,7 +1,10 @@
 **
-!deploy/
-!deploy/Dockerfile
+!package.json
+!package-lock.json
 !server/
-!server/*.mjs
+!server/*.ts
 !shared/
-!shared/scenarios.mts
+!shared/*.ts
+!db/
+!db/*.ts
+!db/schema.sql

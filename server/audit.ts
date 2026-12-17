@@ -1,14 +1,15 @@
-import { auditResult, isScenarioId } from '../shared/scenarios.mts'
-import { endpoint, HttpError } from './http.mjs'
-import { studyQuestion } from './study-question.mjs'
+import { auditResult, isScenarioId, type ScenarioId } from '../shared/scenarios.ts'
+import { endpoint, HttpError } from './http.ts'
+import { studyQuestion } from './study-question.ts'
 
 const agentUrl = endpoint(process.env.AGENT_URL, 'AGENT_URL')
-const agentHeaders = { 'Content-Type': 'application/json' }
+const agentHeaders: Record<string, string> = { 'Content-Type': 'application/json' }
 if (process.env.AGENT_TOKEN) agentHeaders.Authorization = `Bearer ${process.env.AGENT_TOKEN}`
 
 let inFlight = 0
 
-export function validate(input) {
+type Settings = { scenario: ScenarioId; endpoint: string; simulateError: boolean }
+export function validate(input: Record<string, unknown>): asserts input is Record<string, unknown> & Settings {
   if (!isScenarioId(input.scenario) || typeof input.endpoint !== 'string' || typeof input.simulateError !== 'boolean') {
     throw new HttpError(400, 'Укажите сценарий, эндпоинт и режим прогона.')
   }
@@ -21,7 +22,7 @@ export function validate(input) {
   if (requestedUrl !== agentUrl) throw new HttpError(400, 'Этот адрес учебного агента не настроен на сервере.')
 }
 
-export async function execute(input) {
+export async function execute(input: Settings) {
   if (input.simulateError) throw new HttpError(409, 'Имитированный сбой.')
   if (inFlight >= 4) throw new HttpError(429, 'Сервис занят. Повторите проверку позже.')
 
@@ -45,5 +46,5 @@ export async function execute(input) {
   }
 
   const { checks, findings } = auditResult(input.scenario)
-  return { mode: 'mock', agentStatus, checks, findings }
+  return { mode: 'mock' as const, agentStatus, checks, findings }
 }

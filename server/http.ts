@@ -1,13 +1,15 @@
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 
 export class HttpError extends Error {
-  constructor(status, message) {
+  status: number
+  constructor(status: number, message: string) {
     super(message)
     this.status = status
   }
 }
 
-export function endpoint(value, name) {
+export function endpoint(value: string | undefined, name: string) {
+  if (!value) throw new Error(name + " is required")
   const url = new URL(value)
   const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
   if ((url.protocol !== 'https:' && !(local && url.protocol === 'http:')) ||
@@ -17,7 +19,7 @@ export function endpoint(value, name) {
   return url.href
 }
 
-export async function readJson(req) {
+export async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
     throw new HttpError(415, 'Ожидается application/json.')
   }
@@ -40,12 +42,19 @@ export async function readJson(req) {
   throw new HttpError(400, 'Ожидается JSON-объект.')
 }
 
-export function serve({ port, route, health = { ok: true } }) {
+type ServerOptions = {
+  port: number
+  route: (req: IncomingMessage, res: ServerResponse) => Promise<unknown>
+  health?: () => Promise<object>
+}
+
+export function serve({ port, route, health }: ServerOptions) {
   return createServer({ requestTimeout: 15000 }, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     try {
       if (req.method === 'GET' && req.url === '/healthz') {
-        res.writeHead(res.statusCode, { 'Content-Type': 'application/json' }).end(JSON.stringify(health))
+        const result = health ? await health() : { ok: true }
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result))
         return
       }
       const result = await route(req, res)
@@ -56,7 +65,7 @@ export function serve({ port, route, health = { ok: true } }) {
       res.writeHead(res.statusCode, { 'Content-Type': 'application/json' }).end(JSON.stringify(result))
     } catch (error) {
       const known = error instanceof HttpError
-      if (!known) console.error(error.name)
+      if (!known) console.error(error instanceof Error ? error.name : 'Unknown error')
       res.writeHead(known ? error.status : 500, { 'Content-Type': 'application/json' })
         .end(JSON.stringify({ error: known ? error.message : 'Внутренняя ошибка сервиса.' }))
     }

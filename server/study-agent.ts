@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto'
-import { endpoint, HttpError, readJson, serve } from './http.mjs'
-import { studyQuestion } from './study-question.mjs'
+import { endpoint, HttpError, readJson, serve } from './http.ts'
+import { studyQuestion } from './study-question.ts'
 
 const token = process.env.AGENT_TOKEN
 const model = process.env.LLM_MODEL

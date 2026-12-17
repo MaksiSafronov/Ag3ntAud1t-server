@@ -3,14 +3,17 @@ services:
     build:
       context: .
       dockerfile: deploy/Dockerfile
-    command: ["node", "server/api.mjs"]
+    command: ["node", "server/api.ts"]
     environment:
       AGENT_URL: ${AGENT_URL:?Set AGENT_URL}
       AGENT_TOKEN: ${AGENT_TOKEN:-}
       FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:?Set FRONTEND_ORIGINS}
-      DB_PATH: /app/data/history.sqlite
-    volumes:
-      - history:/app/data
+      PGHOST: ${PGHOST:-postgres}
+      PGPORT: ${PGPORT:-5432}
+      PGDATABASE: ${PGDATABASE:-agentaudit}
+      PGUSER: ${PGUSER:-agentaudit}
+      PGPASSWORD: ${PGPASSWORD:?Set PGPASSWORD}
+    networks: [default, database]
     ports:
       - "127.0.0.1:${API_HOST_PORT:-18940}:8000"
     restart: unless-stopped
@@ -19,7 +22,7 @@ services:
     build:
       context: .
       dockerfile: deploy/Dockerfile
-    command: ["node", "server/study-agent.mjs"]
+    command: ["node", "server/study-agent.ts"]
     environment:
       AGENT_TOKEN: ${AGENT_TOKEN:-}
       LLM_CHAT_URL: ${LLM_CHAT_URL:?Set LLM_CHAT_URL}
@@ -29,5 +32,7 @@ services:
       - "127.0.0.1:${AGENT_HOST_PORT:-18941}:8001"
     restart: unless-stopped
 
-volumes:
-  history:
+networks:
+  database:
+    external: true
+    name: agentaudit-database

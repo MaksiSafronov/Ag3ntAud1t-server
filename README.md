@@ -1,34 +1,49 @@
 # Ag3ntAud1t-server
 
-Сервер учебного кабинета AgentAudit. API принимает настройки прогона, отправляет учебный вопрос внешнему агенту, сохраняет результат в SQLite и позволяет редактировать заметки. Учебный агент обращается к DeepSeek Flash через Chat Completions. Текст ответа модели остаётся у агента. Замечания в отчёте моделируют выбранный сценарий.
+Сервер кабинета учебных проверок. Node.js запускает TypeScript напрямую, а `npm run typecheck` проверяет типы в строгом режиме. API и учебный агент работают в отдельных процессах. PostgreSQL 17 запускается своим Compose-проектом и хранит пользователей, сессии и историю.
 
-[Кабинет](https://maksisafronov.github.io/Ag3ntAud1t/) · [Клиент и его тесты](https://github.com/MaksiSafronov/Ag3ntAud1t) · [API](API.md) · [Проверка API](https://kmoku.fun/agent-audit/api/healthz) · [Проверка агента](https://kmoku.fun/agent-audit/study-agent/healthz) · [Обновление сервера](DEPLOY.md)
+[Кабинет](https://maksisafronov.github.io/Ag3ntAud1t/) · [Клиент](https://github.com/MaksiSafronov/Ag3ntAud1t) · [API](API.md) · [Статус API](https://kmoku.fun/agent-audit/api/healthz) · [Статус агента](https://kmoku.fun/agent-audit/study-agent/healthz) · [Обновление и перенос SQLite](DEPLOY.md)
 
-## Запуск
+## Запуск новой установки
 
-Нужен Node.js 24 или новее. Используются встроенные HTTP, SQLite и node:test. Из корня репозитория выполните `cp .env.example .env`. Для локальной работы укажите AGENT_URL=http://127.0.0.1:8001/api/chat и FRONTEND_ORIGINS=http://localhost:5173. Заполните LLM_API_KEY. В двух терминалах запустите `npm run agent` и `npm start`. В кабинете укажите VITE_AUDIT_API_URL=http://127.0.0.1:8000 и VITE_STUDY_AGENT_URL со значением AGENT_URL.
+Для существующей SQLite сначала прочитайте [план миграции](DEPLOY.md). Для новой установки скопируйте .env.example в .env. Задайте случайный PGPASSWORD, LLM_API_KEY и AGENT_TOKEN. Проверьте адреса и CORS. Из каталога сервера выполните команды по порядку.
 
-Для Docker Compose заполните .env по [шаблону](.env.example) и выполните `docker compose up -d --build`. Публичный AGENT_URL должен открываться из контейнера API. Для имеющегося nginx используйте [инструкцию](DEPLOY.md).
+```sh
+docker compose -f compose.db.yaml up -d --wait
+docker compose up -d --build
+```
 
-| Переменные | Назначение |
+[Compose базы](compose.db.yaml) запускает PostgreSQL с постоянным томом pgdata и внутренней сетью agentaudit-database. На пустом томе образ создаёт базу с именем PGDATABASE, затем запускает [db/schema.sql](db/schema.sql). Сервер подключается к postgres:5432 по закрытой сети. [Compose приложений](compose.yaml) можно обновлять независимо. Проверка GET /healthz у API выполняет SQL-запрос и при успехе возвращает поле database со значением postgresql.
+
+## Без Docker
+
+Нужны Node.js 24.2+ и установленный PostgreSQL 17. Выполните `npm ci`. Создайте отдельную БД в своём локальном кластере командой `createdb agentaudit`. Скопируйте .env.example в .env. Укажите PGHOST=127.0.0.1, PGUSER и PGPASSWORD локальной роли с доступом к базе, PGDATABASE=agentaudit, AGENT_URL=http://127.0.0.1:8001/api/chat и FRONTEND_ORIGINS=http://localhost:5173. Заполните LLM_API_KEY. Создайте таблицы командой `npm run db:init`. В двух терминалах запустите `npm run agent` и `npm start`.
+
+| Настройки | Назначение |
 | --- | --- |
-| AGENT_URL, AGENT_TOKEN | Разрешённый адрес и служебный токен учебного агента |
-| FRONTEND_ORIGINS | Разрешённые origin кабинета через запятую |
-| LLM_CHAT_URL, LLM_MODEL, LLM_API_KEY | URL Chat Completions, имя модели и ключ провайдера |
-| HOST, API_PORT, AGENT_PORT | При прямом запуске по умолчанию 127.0.0.1, 8000, 8001 |
-| API_HOST_PORT, AGENT_HOST_PORT | Loopback-порты хоста в Compose, по умолчанию 18940 и 18941 |
-| DB_PATH | Файл SQLite при прямом запуске, по умолчанию data/history.sqlite |
+| PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD | Подключение к PostgreSQL, для Compose оставьте PGHOST=postgres |
+| AGENT_URL, AGENT_TOKEN | Внешний HTTPS-адрес учебного агента и токен сервиса |
+| FRONTEND_ORIGINS | Разрешённые origin браузера через запятую |
+| LLM_CHAT_URL, LLM_MODEL, LLM_API_KEY | Провайдер Chat Completions, имя модели и API-ключ |
+| HOST, API_PORT, AGENT_PORT | Прямой запуск, по умолчанию 127.0.0.1, 8000 и 8001 |
+| API_HOST_PORT, AGENT_HOST_PORT | Порты nginx на хосте, по умолчанию 18940 и 18941 |
 
-## Архитектура и данные
+## От запроса до базы
 
-- server/http.mjs разбирает JSON и формирует ответы. server/api.mjs управляет маршрутами, проверкой владельца и повторами запросов. server/audit.mjs вызывает настроенного агента по HTTPS. server/study-agent.mjs обращается к провайдеру модели.
-- server/database.mjs создаёт каталог, таблицу и индекс при запуске. SQLite с WAL подходит одному экземпляру API и сохраняет данные между перезапусками. Compose монтирует именованный том history в /app/data. В контейнере путь фиксирован как /app/data/history.sqlite.
-- Таблица audits хранит owner (UUID аккаунта), id, started_at, payload (JSON настроек и отчёта), note. Первичный ключ составной (owner, id). Индекс по владельцу и дате поддерживает сортировку. Заметка хранится отдельно, чтобы менять её без пересоздания отчёта. Один прогон содержит ноль или несколько замечаний.
+1. [http.ts](server/http.ts) принимает запрос через node:http, читает JSON и формирует HTTP-ответ. [api.ts](server/api.ts) проверяет origin и метод, отвечает на OPTIONS и маршрутизирует запрос.
+2. [auth.ts](server/auth.ts) проверяет сессию. При регистрации пароль хешируется через scrypt с индивидуальной солью, данные пользователя и сессия сохраняются в одной транзакции.
+3. Для POST /api/audits функция create в [api.ts](server/api.ts) проверяет поля и ID, затем [audit.ts](server/audit.ts) вызывает внешнего [учебного агента](server/study-agent.ts). Агент обращается к DeepSeek Flash. Фактический HTTP-статус и учебные результаты сценария входят в отчёт.
+4. [database.ts](server/database.ts) выполняет параметризованный INSERT INTO audits и возвращает запись клиенту с кодом 201. В запросах GET, PATCH и DELETE участвует ID владельца из сессии. Повторный POST с тем же ID возвращает сохранённый результат.
 
-## Учётные записи
+CORS определяет, каким браузерным приложениям разрешено читать ответы другого origin. Сервер сверяет Origin с FRONTEND_ORIGINS и для разрешённого адреса выставляет Access-Control-Allow-Origin. Права на запись проверяются через сессию отдельно.
 
-При старте SQLite автоматически создаёт users и sessions. Таблица users хранит уникальный email, случайную соль и хеш пароля scrypt. Таблица sessions хранит SHA-256 случайного токена, ID пользователя и срок действия. Выход отзывает текущую сессию. Историю прежнего кабинета можно перенести при регистрации. См. [API.md](API.md).
+## Модель данных
 
-## Тестирование
+- users — ID, уникальный email, соль и хеш пароля.
+- sessions — хеш токена, внешний ключ user_id и срок сессии в миллисекундах Unix.
+- audits — владелец, ID прогона, дата, JSONB со снимком настроек и отчёта, редактируемая заметка. Составной ключ исключает дубли внутри кабинета. Индекс по владельцу и дате обслуживает историю. Старые анонимные записи до переноса сохраняют хеш ключа браузера в owner.
+- imports — техническая отметка однократного переноса из SQLite.
 
-`npm test` выполняет интеграционные тесты HTTP API, SQLite и учебного агента на временных файлах и локальных портах. Провайдер модели заменён локальным обработчиком. Для проверки полного пути из браузера используйте [инструкцию клиента](https://github.com/MaksiSafronov/Ag3ntAud1t#readme). Тестовый процесс test/e2e-server.mjs запускается автоматически из Playwright.
+## Тесты
+
+Выполните `npm ci`, `npm run typecheck` и `npm test`. Для тестов БД нужны pg_config, initdb и pg_ctl из установки PostgreSQL и обычный пользователь ОС. [test/postgres.ts](test/postgres.ts) создаёт временный кластер с приватным Unix-сокетом, загружает схему, останавливает кластер и очищает временные данные. Тесты проверяют CRUD, миграцию, валидацию, CORS и изоляцию аккаунтов. E2E запускается [из репозитория клиента](https://github.com/MaksiSafronov/Ag3ntAud1t#тесты).

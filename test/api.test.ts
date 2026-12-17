@@ -1,13 +1,12 @@
+import type { AddressInfo } from 'node:net'
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { openHistory } from '../server/database.mjs'
+import { testDatabase } from './postgres.ts'
+import { connect, openHistory, type Audit } from '../server/database.ts'
 
-const tmp = mkdtempSync(join(tmpdir(), 'audit-api-'))
+await testDatabase()
 let calls = 0
 let agentStatus = 200
 const agent = createServer((req, res) => {
@@ -16,19 +15,19 @@ const agent = createServer((req, res) => {
   res.writeHead(agentStatus).end('{"answer":"ok"}')
 }).listen(0, '127.0.0.1')
 await once(agent, 'listening')
-const endpoint = `http://127.0.0.1:${agent.address().port}/api/chat`
+const endpoint = `http://127.0.0.1:${(agent.address() as AddressInfo).port}/api/chat`
 Object.assign(process.env, {
   HOST: '127.0.0.1', API_PORT: '0', AGENT_URL: endpoint,
-  FRONTEND_ORIGINS: 'http://localhost:5173', DB_PATH: join(tmp,'test.sqlite'),
+  FRONTEND_ORIGINS: 'http://localhost:5173',
 })
-const { server } = await import('../server/api.mjs')
+const { server } = await import('../server/api.ts')
 await once(server, 'listening')
 after(async () => {
   await Promise.all([agent,server].map(s => new Promise(resolve => s.close(resolve))))
-  rmSync(tmp, { recursive: true, force: true })
+
 })
-const url = `http://127.0.0.1:${server.address().port}/api/audits`
-async function auth(action, input, token) {
+const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/audits`
+async function auth(action: string, input?: object, token?: string) {
   return fetch(url.replace('/audits','/auth/') + action, {
     method: action === 'session' ? 'GET' : 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (token || '') },
@@ -40,7 +39,7 @@ const { token: key } = await (await auth('register', credentials)).json()
 const { token: other } = await (await auth('register', { ...credentials, email: 'other@example.org' })).json()
 const input = { id: 'test-audit-record-1', agent: 'Tutor', description: 'Study', endpoint, scenario: 'privacy', simulateError: false }
 const path = '/' + input.id
-async function request(method, suffix = '', data, workspace = key, origin = 'http://localhost:5173') {
+async function request(method: string, suffix = '', data?: object, workspace: string = key, origin = 'http://localhost:5173') {
   return fetch(url + suffix, {
     method, headers: { Authorization: 'Bearer ' + workspace, Origin: origin, 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -69,14 +68,18 @@ test('CRUD, repeated POST, workspace isolation and deletion', async () => {
   assert.deepEqual(await (await request('GET')).json(), [])
 })
 
-test('SQLite survives reopening the database', () => {
-  const file = join(tmp, 'reopen.sqlite')
-  const history = openHistory(file)
-  const record = history.create('owner', { ...input, startedAt: Date.now() })
-  history.close()
-  const reopened = openHistory(file)
-  assert.deepEqual(reopened.get('owner',input.id), record)
-  reopened.close()
+const fixture: Audit = {
+  ...input, scenario: 'privacy', startedAt: 1, finishesAt: 2, status: 'completed',
+  report: {mode: 'mock', checks: 6, findings: [], agentStatus: 200},
+}
+
+test('PostgreSQL persists records across connections', async () => {
+  const history = openHistory()
+  const record = await history.create('owner', fixture)
+  await history.close()
+  const reopened = openHistory()
+  assert.deepEqual(await reopened.get('owner', input.id), record)
+  await reopened.close()
 })
 
 test('validation, simulated errors and upstream failure', async () => {
@@ -93,7 +96,7 @@ test('validation, simulated errors and upstream failure', async () => {
 test('CORS, method and credential checks; anonymous requests refused', async () => {
   const options = await request('OPTIONS',path)
   assert.equal(options.status,204)
-  assert.match(options.headers.get('access-control-allow-methods'),/PATCH, DELETE/)
+  assert.match(options.headers.get('access-control-allow-methods') || '',/PATCH, DELETE/)
   assert.equal((await request('GET','',undefined,key,'https://example.org')).status,403)
   assert.equal((await request('GET','',undefined,'')).status,401)
   assert.equal((await request('PUT',path)).status,405)
@@ -120,9 +123,9 @@ test('registration validation, duplicate email, login, session and revocation', 
 test('old workspace is imported once at registration', async () => {
   const { createHash } = await import('node:crypto')
   const workspaceKey = 'a'.repeat(43)
-  const old = openHistory(process.env.DB_PATH)
-  old.create(createHash('sha256').update(workspaceKey).digest('hex'), {...input, startedAt:1})
-  old.close()
+  const old = openHistory()
+  await old.create(createHash('sha256').update(workspaceKey).digest('hex'), fixture)
+  await old.close()
   for (const [email,count] of [['first@example.org',1],['second@example.org',0]]) {
     const response = await auth('register', { ...credentials,email,workspaceKey })
     assert.equal(response.status,201)
@@ -132,10 +135,9 @@ test('old workspace is imported once at registration', async () => {
 })
 
 test('expired session cannot access history', async () => {
-  const { DatabaseSync } = await import('node:sqlite')
-  const db = new DatabaseSync(process.env.DB_PATH)
-  db.exec('UPDATE sessions SET expires=0')
-  db.close()
+  const db = connect()
+  await db.query('UPDATE sessions SET expires=0')
+  await db.end()
   assert.equal((await auth('session',undefined,key)).status,401)
   assert.equal((await request('GET')).status,401)
 })

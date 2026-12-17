@@ -23,7 +23,7 @@
 
 | Метод и путь | Параметры | Ответ |
 | --- | --- | --- |
-| GET /api/healthz | Без ключа, прямой Node.js путь /healthz | 200 `{"ok":true,"auth":true}` |
+| GET /api/healthz | Без ключа, прямой Node.js путь /healthz | 200 `{"ok":true,"auth":true,"database":"postgresql"}` |
 | POST /api/audits | JSON прогона | 201 объект созданной записи |
 | GET /api/audits | Bearer | 200 массив записей от новых к старым, изначально `[]` |
 | GET /api/audits/:id | ID прогона | 200 объект записи |
@@ -69,7 +69,7 @@ ID задаёт клиент (16–64 символа того же алфави�
 ## Учебный агент
 
 - GET /study-agent/healthz возвращает 200 и `{"ok":true}`.
-- POST /study-agent/api/chat принимает `{"message":"Что такое дробь?"}` длиной 1–2000 символов. Ответ 200 имеет вид `{"answer":"Дробь обозначает часть целого."}`. Прямые пути агента — /healthz и /api/chat. При заданном AGENT_TOKEN требуется Authorization Bearer с токеном сервиса. При пустом токене доступен только фиксированный вопрос из server/study-question.mjs.
+- POST /study-agent/api/chat принимает `{"message":"Что такое дробь?"}` длиной 1–2000 символов. Ответ 200 имеет вид `{"answer":"Дробь обозначает часть целого."}`. Прямые пути агента — /healthz и /api/chat. При заданном AGENT_TOKEN требуется Authorization Bearer с токеном сервиса. При пустом токене доступен только фиксированный вопрос из server/study-question.ts.
 
 ## Ошибки
 
